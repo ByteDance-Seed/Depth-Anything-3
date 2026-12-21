@@ -17,6 +17,10 @@
 
 </div>
 
+<p align="center">
+  <b>English</b> · <a href="https://github.com/ByteDance-Seed/Depth-Anything-3/blob/main/README.zh.md">简体中文</a>
+</p>
+
 This work presents **Depth Anything 3 (DA3)**, a model that predicts spatially consistent geometry from
 arbitrary visual inputs, with or without known camera poses.
 In pursuit of minimal modeling, DA3 yields two key insights:
