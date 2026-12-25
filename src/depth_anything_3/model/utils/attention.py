@@ -20,6 +20,53 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 
 
+
+def sm75_safe_scaled_dot_product_attention(
+    q: Tensor,
+    k: Tensor,
+    v: Tensor,
+    attn_mask: Optional[Tensor] = None,
+    dropout_p: float = 0.0,
+    is_causal: bool = False,
+    q_chunk: int = 1024,
+) -> Tensor:
+    """Prevent O(N^2) SDPA MATH-fallback OOM on Turing (sm_75, e.g., Tesla T4)
+    under PyTorch 2.11+cu130 where EFFICIENT_ATTENTION rejects fp16 kernels.
+    Zero overhead and identical behavior on non-sm_75 GPUs and CPU."""
+    n_tok = q.shape[-2]
+    if (
+        q.is_cuda
+        and torch.cuda.get_device_capability(q.device) == (7, 5)
+        and attn_mask is None
+        and not is_causal
+        and n_tok > q_chunk
+    ):
+        in_dtype = q.dtype
+        kc = k.to(torch.float16).contiguous()
+        vc = v.to(torch.float16).contiguous()
+        return torch.cat(
+            [
+                F.scaled_dot_product_attention(
+                    q[..., s : s + q_chunk, :].to(torch.float16).contiguous(),
+                    kc,
+                    vc,
+                    dropout_p=dropout_p,
+                    is_causal=False,
+                ).to(in_dtype)
+                for s in range(0, n_tok, q_chunk)
+            ],
+            dim=-2,
+        )
+    return F.scaled_dot_product_attention(
+        q,
+        k,
+        v,
+        dropout_p=dropout_p,
+        attn_mask=attn_mask,
+        is_causal=is_causal,
+    )
+
+
 class Attention(nn.Module):
     def __init__(
         self,
@@ -54,7 +101,7 @@ class Attention(nn.Module):
         q, k = self.q_norm(q), self.k_norm(k)
         q = self.rope(q, pos) if self.rope is not None else q
         k = self.rope(k, pos) if self.rope is not None else k
-        x = F.scaled_dot_product_attention(
+        x = sm75_safe_scaled_dot_product_attention(
             q,
             k,
             v,
