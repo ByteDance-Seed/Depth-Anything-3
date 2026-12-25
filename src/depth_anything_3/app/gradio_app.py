@@ -21,7 +21,7 @@ The original functionality has been split into modular components for better mai
 
 import argparse
 import os
-from typing import Any, Dict, List
+from typing import Any, Callable, ContextManager, Dict, List, Optional
 import gradio as gr
 
 from depth_anything_3.app.css_and_html import GRADIO_CSS, get_gradio_theme
@@ -37,7 +37,14 @@ class DepthAnything3App:
     Main application class for Depth Anything 3 Gradio app.
     """
 
-    def __init__(self, model_dir: str = None, workspace_dir: str = None, gallery_dir: str = None):
+    def __init__(
+        self,
+        model_dir: str = None,
+        workspace_dir: str = None,
+        gallery_dir: str = None,
+        model_provider: Optional[Callable[[], Any]] = None,
+        inference_lock: Optional[ContextManager[Any]] = None,
+    ):
         """
         Initialize the application.
 
@@ -59,6 +66,8 @@ class DepthAnything3App:
             os.environ["DA3_GALLERY_DIR"] = self.gallery_dir
 
         self.event_handlers = EventHandlers()
+        self.event_handlers.model_inference.model_provider = model_provider
+        self.event_handlers.model_inference.inference_lock = inference_lock
         self.ui_components = UIComponents()
 
     def cache_examples(

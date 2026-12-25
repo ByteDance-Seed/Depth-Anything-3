@@ -21,7 +21,8 @@ data processing, and result preparation.
 
 import glob
 import os
-from typing import Any, Dict, Optional, Tuple
+from contextlib import nullcontext
+from typing import Any, Callable, ContextManager, Dict, Optional, Tuple
 import numpy as np
 import torch
 
@@ -39,6 +40,8 @@ class ModelInference:
     def __init__(self):
         """Initialize the model inference handler."""
         self.model = None
+        self.model_provider: Optional[Callable[[], DepthAnything3]] = None
+        self.inference_lock: Optional[ContextManager[Any]] = None
 
     def initialize_model(self, device: str = "cuda") -> None:
         """
@@ -48,13 +51,16 @@ class ModelInference:
             device: Device to load the model on
         """
         if self.model is None:
-            # Get model directory from environment variable or use default
-            model_dir = os.environ.get(
-                "DA3_MODEL_DIR", "/dev/shm/da3_models/DA3HF-VITG-METRIC_VITL"
-            )
-            self.model = DepthAnything3.from_pretrained(model_dir)
-            self.model = self.model.to(device)
-        else:
+            if self.model_provider is not None:
+                self.model = self.model_provider()
+            else:
+                # Get model directory from environment variable or use default
+                model_dir = os.environ.get(
+                    "DA3_MODEL_DIR", "/dev/shm/da3_models/DA3HF-VITG-METRIC_VITL"
+                )
+                self.model = DepthAnything3.from_pretrained(model_dir)
+                self.model = self.model.to(device)
+        elif self.model_provider is None:
             self.model = self.model.to(device)
 
         self.model.eval()
@@ -130,14 +136,15 @@ class ModelInference:
 
         # Run model inference
         print(f"Running inference with method: {actual_method}")
-        with torch.no_grad():
-            prediction = self.model.inference(
-                image_paths,
-                export_dir=None,
-                process_res_method=actual_method,
-                infer_gs=infer_gs,
-                ref_view_strategy=ref_view_strategy,
-            )
+        with self.inference_lock or nullcontext():
+            with torch.no_grad():
+                prediction = self.model.inference(
+                    image_paths,
+                    export_dir=None,
+                    process_res_method=actual_method,
+                    infer_gs=infer_gs,
+                    ref_view_strategy=ref_view_strategy,
+                )
         # num_max_points: int = 1_000_000,
         export_to_glb(
             prediction,
