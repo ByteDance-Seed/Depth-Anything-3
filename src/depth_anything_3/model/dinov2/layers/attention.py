@@ -12,6 +12,8 @@ import logging
 import torch.nn.functional as F
 from torch import Tensor, nn
 
+from depth_anything_3.model.utils.attention import sm75_safe_scaled_dot_product_attention
+
 logger = logging.getLogger("dinov2")
 
 
@@ -57,7 +59,7 @@ class Attention(nn.Module):
             q = self.rope(q, pos)
             k = self.rope(k, pos)
         if self.fused_attn:
-            x = F.scaled_dot_product_attention(
+            x = sm75_safe_scaled_dot_product_attention(
                 q,
                 k,
                 v,
