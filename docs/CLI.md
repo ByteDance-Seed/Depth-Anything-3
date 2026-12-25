@@ -338,6 +338,7 @@ da3 backend [OPTIONS]
 | `--host` | str | `127.0.0.1` | Host address to bind to |
 | `--port` | int | `8008` | Port number to bind to |
 | `--gallery-dir` | str | Default gallery dir | Gallery directory path (optional) |
+| `--frontend` | flag | `False` | Mount the local-only Gradio reconstruction UI at `/ui` (install `pip install -e ".[app]"` first) |
 | `--api-key` | str | `None` | Require this key (as an `X-API-Key` header) on `/inference` requests. Falls back to the `DA3_BACKEND_API_KEY` env var, then to an auto-generated key (see below). |
 | `--allow-unauthenticated` | bool | `False` | Skip authentication entirely on a non-loopback `--host`, instead of using an auto-generated key. |
 
@@ -345,6 +346,7 @@ da3 backend [OPTIONS]
 - 🎯 Keeps model resident in GPU memory
 - 🔌 Provides REST inference API
 - 📊 Integrated dashboard and status monitoring
+- 🖥️ Optional local image/video reconstruction UI on the same server with `--frontend` (loopback only)
 - 🖼️ Optional gallery browser (if `--gallery-dir` is provided)
 - 📁 Exports for a given request are written within the configured `--gallery-dir`
 - 🔑 Optional `X-API-Key` authentication for `/inference` (see below)
@@ -370,6 +372,7 @@ da3 backend [OPTIONS]
 - 🏠 `/` - Home page
 - 📊 `/dashboard` - Dashboard
 - ✅ `/status` - API status
+- 🖥️ `/ui/` - Reconstruction UI (when started with `--frontend`)
 - 🖼️ `/gallery/` - Gallery browser (if enabled)
 
 **Examples:**
@@ -377,6 +380,13 @@ da3 backend [OPTIONS]
 ```bash
 # 🚀 Basic backend service
 da3 backend --model-dir depth-anything/DA3NESTED-GIANT-LARGE
+
+# 🖥️ Local backend with image/video reconstruction UI
+da3 backend \
+    --model-dir depth-anything/DA3NESTED-GIANT-LARGE \
+    --gallery-dir ./workspace/gallery \
+    --frontend
+# Open http://localhost:8008/ui/
 
 # 🖼️ Backend with gallery, reachable beyond localhost, with a fixed API key
 da3 backend \

@@ -25,6 +25,7 @@ import posixpath
 import re
 import secrets
 import time
+from threading import Lock
 import uuid
 
 from concurrent.futures import ThreadPoolExecutor
@@ -150,6 +151,7 @@ class ModelBackend:
     def __init__(self, model_dir: str, device: str = "cuda"):
         self.model_dir = model_dir
         self.device = device
+        self.inference_lock = Lock()
         self.model = None
         self.model_loaded = False
         self.load_time = None
@@ -358,7 +360,8 @@ def _run_inference_task(task_id: str):
         inference_started = True
 
         try:
-            model.inference(**inference_kwargs)
+            with _backend.inference_lock:
+                model.inference(**inference_kwargs)
             inference_time = time.time() - inference_start_time
             avg_time_per_image = inference_time / num_images if num_images > 0 else 0
 
@@ -665,17 +668,20 @@ def create_app(
     device: str = "cuda",
     gallery_dir: Optional[str] = None,
     api_key: Optional[str] = None,
+    frontend: bool = False,
 ) -> FastAPI:
     """Create FastAPI application with model backend.
 
     Note: the non-loopback-without-authentication guard lives in start_server(), not
     here. Callers that take this app and serve it themselves (e.g. via a custom
     uvicorn.run() or by mounting it into a larger ASGI app) are responsible for their
-    own host-binding and authentication decisions.
+    own host-binding and authentication decisions. The optional Gradio frontend is
+    unauthenticated and should only be exposed on loopback.
     """
     global _backend, _app, _gallery_dir
 
-    _backend = ModelBackend(model_dir, device)
+    backend = ModelBackend(model_dir, device)
+    _backend = backend
     _app = FastAPI(
         title="Depth Anything 3 Backend",
         description="Model inference service for Depth Anything 3",
@@ -931,6 +937,14 @@ def create_app(
                 <p>Monitor backend status, model information, and inference tasks in real-time.</p>
             </a>
             """
+            + (
+                '<a href="/ui/" class="nav-card">'
+                "<h2>🖥️ Reconstruction UI</h2>"
+                "<p>Upload images or video and view the 3D reconstruction interface.</p>"
+                "</a>"
+                if frontend
+                else ""
+            )
             + (
                 '<a href="/gallery/" class="nav-card">'
                 "<h2>🎨 Gallery</h2>"
@@ -1461,6 +1475,29 @@ def create_app(
 
             return FileResponse(file_path)
 
+    if frontend:
+        try:
+            import gradio as gr
+        except ModuleNotFoundError as error:
+            if error.name != "gradio":
+                raise
+            raise RuntimeError(
+                'The reconstruction UI requires Gradio. Install it with: pip install -e ".[app]"'
+            ) from error
+
+        from ..app.gradio_app import DepthAnything3App
+
+        workspace_dir = os.environ.get("DA3_WORKSPACE_DIR", "workspace/gradio")
+        os.makedirs(workspace_dir, exist_ok=True)
+        frontend_app = DepthAnything3App(
+            model_dir=model_dir,
+            workspace_dir=workspace_dir,
+            gallery_dir=gallery_dir,
+            model_provider=backend.get_model,
+            inference_lock=backend.inference_lock,
+        ).create_app()
+        _app = gr.mount_gradio_app(_app, frontend_app, path="/ui")
+
     return _app
 
 
@@ -1468,14 +1505,20 @@ def start_server(
     model_dir: str,
     device: str = "cuda",
     host: str = "127.0.0.1",
-    port: int = 8000,
+    port: int = 8008,
     gallery_dir: Optional[str] = None,
     api_key: Optional[str] = None,
     allow_unauthenticated: bool = False,
+    frontend: bool = False,
 ):
     """Start the backend server."""
     api_key = api_key or os.environ.get("DA3_BACKEND_API_KEY")
     auto_generated_key = False
+
+    if frontend and host not in _LOOPBACK_HOSTS:
+        raise ValueError(
+            "The Gradio UI is unauthenticated and may only be enabled on a loopback host."
+        )
 
     if host not in _LOOPBACK_HOSTS and not api_key and not allow_unauthenticated:
         # No key was configured for a host reachable beyond this machine: generate one
@@ -1483,7 +1526,7 @@ def start_server(
         api_key = secrets.token_urlsafe(32)
         auto_generated_key = True
 
-    app = create_app(model_dir, device, gallery_dir, api_key=api_key)
+    app = create_app(model_dir, device, gallery_dir, api_key=api_key, frontend=frontend)
 
     print("Starting Depth Anything 3 Backend...")
     print(f"Model directory: {model_dir}")
@@ -1491,6 +1534,9 @@ def start_server(
     print(f"Server: http://{host}:{port}")
     print(f"Dashboard: http://{host}:{port}/dashboard")
     print(f"API Status: http://{host}:{port}/status")
+
+    if frontend:
+        print(f"Reconstruction UI: http://{host}:{port}/ui/")
 
     if gallery_dir and os.path.exists(gallery_dir):
         print(f"Gallery: http://{host}:{port}/gallery/")
@@ -1528,8 +1574,13 @@ if __name__ == "__main__":
     parser.add_argument("--model-dir", required=True, help="Model directory path")
     parser.add_argument("--device", default="cuda", help="Device to use")
     parser.add_argument("--host", default="127.0.0.1", help="Host to bind to")
-    parser.add_argument("--port", type=int, default=8000, help="Port to bind to")
+    parser.add_argument("--port", type=int, default=8008, help="Port to bind to")
     parser.add_argument("--gallery-dir", help="Gallery directory path (optional)")
+    parser.add_argument(
+        "--frontend",
+        action="store_true",
+        help="Mount the Gradio reconstruction UI at /ui (requires the app extra)",
+    )
     parser.add_argument(
         "--api-key",
         default=None,
@@ -1553,4 +1604,5 @@ if __name__ == "__main__":
         args.gallery_dir,
         api_key=args.api_key,
         allow_unauthenticated=args.allow_unauthenticated,
+        frontend=args.frontend,
     )

@@ -654,6 +654,11 @@ def backend(
         help="Skip authentication entirely on a non-loopback host, instead of using an "
         "auto-generated API key.",
     ),
+    frontend: bool = typer.Option(
+        False,
+        "--frontend",
+        help="Mount the Gradio reconstruction UI at /ui (requires the app extra).",
+    ),
 ):
     """Start model backend service with integrated gallery."""
     typer.echo("=" * 60)
@@ -676,6 +681,9 @@ def backend(
     typer.echo(f"  📊 Dashboard: http://{host}:{port}/dashboard")
     typer.echo(f"  📈 API Status: http://{host}:{port}/status")
 
+    if frontend:
+        typer.echo(f"  🖥️ Reconstruction UI: http://{host}:{port}/ui/")
+
     if gallery_dir:
         typer.echo(f"  🎨 Gallery:   http://{host}:{port}/gallery/")
 
@@ -690,6 +698,7 @@ def backend(
             gallery_dir,
             api_key=api_key,
             allow_unauthenticated=allow_unauthenticated,
+            frontend=frontend,
         )
     except KeyboardInterrupt:
         typer.echo("\n👋 Backend server stopped.")
