@@ -166,6 +166,7 @@ class GaussianAdapter(nn.Module):
             opacities=gs_opacities,
             scales=gs_scales,
             rotations=gs_rotations_world,
+            has_input_extrinsics=gt_extrinsics is not None,
         )
 
     def get_scale_multiplier(

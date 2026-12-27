@@ -117,6 +117,7 @@ def save_gaussian_ply(
     prune_by_depth_percent: Optional[float] = 1.0,
     prune_border_gs: Optional[bool] = True,
     match_3dgs_mcmc_dev: Optional[bool] = False,
+    metric_scale: Optional[float] = None,
 ):
     b = gaussians.means.shape[0]
     assert b == 1, "must set batch_size=1 when exporting 3D gaussians"
@@ -160,9 +161,22 @@ def save_gaussian_ply(
         selected_element = selected_element[::gs_views_interval][mask[::gs_views_interval]]
         return selected_element
 
+    means = trim_select_reshape(world_means)
+    scales = trim_select_reshape(gs_scales)
+    # Only predicted camera translations follow the nested model's metric alignment.
+    # Scale the selected copies before log encoding, leaving the renderer inputs unchanged.
+    if (
+        metric_scale is not None
+        and not gaussians.has_input_extrinsics
+        and np.isfinite(metric_scale)
+        and metric_scale > 0
+    ):
+        means.mul_(metric_scale)
+        scales.mul_(metric_scale)
+
     export_ply(
-        means=trim_select_reshape(world_means),
-        scales=trim_select_reshape(gs_scales),
+        means=means,
+        scales=scales,
         rotations=trim_select_reshape(world_rotations),
         harmonics=trim_select_reshape(world_shs),
         opacities=trim_select_reshape(gs_opacities),
