@@ -46,6 +46,7 @@ def export_to_gs_ply(
         gs_views_interval = max(pred_depth.shape[0] // 12, 1)
     save_gaussian_ply(
         gaussians=gs_world,
+        metric_scale=prediction.scale_factor if prediction.is_metric else None,
         save_path=save_path,
         ctx_depth=pred_depth,
         shift_and_scale=False,
@@ -90,6 +91,8 @@ def export_to_gs_video(
         if prediction.is_metric:
             scale_factor = prediction.scale_factor
             if scale_factor is not None:
+                # On CPU the tensor can share storage with the metric cameras used for export.
+                tgt_extrs = tgt_extrs.clone()
                 tgt_extrs[:, :, :3, 3] /= scale_factor
     tgt_intrs = (
         intrinsics
