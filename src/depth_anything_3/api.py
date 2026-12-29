@@ -32,7 +32,7 @@ from depth_anything_3.cfg import create_object, load_config
 from depth_anything_3.registry import MODEL_REGISTRY
 from depth_anything_3.specs import Prediction
 from depth_anything_3.utils.export import export
-from depth_anything_3.utils.geometry import affine_inverse
+from depth_anything_3.utils.geometry import affine_inverse, affine_inverse_np
 from depth_anything_3.utils.io.input_processor import InputProcessor
 from depth_anything_3.utils.io.output_processor import OutputProcessor
 from depth_anything_3.utils.logger import logger
@@ -43,6 +43,15 @@ torch.backends.cudnn.benchmark = False
 
 SAFETENSORS_NAME = "model.safetensors"
 CONFIG_NAME = "config.json"
+
+
+def _stereo_baseline(extrinsics: np.ndarray) -> float:
+    """Distance between the camera centers of two world-to-camera poses."""
+    centers = affine_inverse_np(extrinsics)[:, :3, 3]
+    baseline = np.linalg.norm(centers[1] - centers[0])
+    if not np.isfinite(baseline) or baseline == 0:
+        raise ValueError("Stereo depth scaling requires a finite, nonzero camera baseline.")
+    return float(baseline)
 
 
 class DepthAnything3(nn.Module, PyTorchModelHubMixin):
@@ -350,6 +359,15 @@ class DepthAnything3(nn.Module, PyTorchModelHubMixin):
         if extrinsics is None:
             return prediction
         prediction.intrinsics = intrinsics.numpy()
+        if align_to_input_ext_scale and len(extrinsics) == 2:
+            # Two centers determine scale but not a full Sim(3) alignment.
+            # We only need scale when returning the supplied camera poses.
+            input_ext = extrinsics[..., :3, :].numpy()
+            depth_scale = _stereo_baseline(input_ext) / _stereo_baseline(prediction.extrinsics)
+            prediction.depth *= depth_scale
+            prediction.extrinsics = input_ext
+            return prediction
+
         _, _, scale, aligned_extrinsics = align_poses_umeyama(
             prediction.extrinsics,
             extrinsics.numpy(),
